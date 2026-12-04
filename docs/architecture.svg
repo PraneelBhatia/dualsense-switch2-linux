@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="226" viewBox="0 0 840 226" role="img" aria-labelledby="title desc">
-  <title id="title">Wireless DualSense through an M5GO and Linux</title>
-  <desc id="desc">The DualSense connects to an M5GO over Bluetooth. The M5GO sends input by USB serial to the Linux bridge, which presents a Pro Controller over Bluetooth to the Switch 2. Home Assistant optionally controls the bridge.</desc>
+  <title id="title">DualSense through an M5GO or another receiver and Linux</title>
+  <desc id="desc">The DualSense connects to an M5GO over Bluetooth. The M5GO sends input by USB serial to the Linux bridge, which presents a Pro Controller over Bluetooth to the Switch 2. Other receivers can send compatible frames over serial or a command stream. Home Assistant optionally controls the bridge.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="m1 0 4 3-4 3" fill="none" stroke="#719a94" stroke-width="1.7"/></marker>
   </defs>
@@ -10,7 +10,7 @@
     <path d="M504 164v-24" stroke-dasharray="4 4"/>
   </g>
   <g fill="#c6d9d6" font-family="system-ui,sans-serif" font-size="15" text-anchor="middle">
-    <text x="192" y="64">Bluetooth</text><text x="397" y="64">USB serial</text><text x="612" y="64">Bluetooth</text>
+    <text x="192" y="64">USB or Bluetooth</text><text x="397" y="64">Serial or stream</text><text x="612" y="64">Bluetooth</text>
   </g>
   <g stroke="#9fe7cf" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
     <g transform="translate(49 56)">
@@ -32,6 +32,7 @@
     <text x="88" y="130">DualSense</text><text x="294" y="130">M5GO</text><text x="504" y="130">Linux bridge</text><text x="724" y="130">Switch 2</text>
   </g>
   <g font-family="system-ui,sans-serif" text-anchor="middle">
+    <text x="294" y="153" font-size="15" fill="#c6d9d6">or any other compatible device</text>
     <rect x="389" y="167" width="230" height="36" rx="10" fill="#213538" stroke="#486164"/>
     <text x="504" y="190" font-size="15" fill="#d4e5e3">Home Assistant (optional)</text>
   </g>
