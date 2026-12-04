@@ -242,7 +242,7 @@ class Bridge:
                     await self.action(action)
                 except (OSError, ValueError) as exc:
                     self.note(str(exc))
-            if self.receiver.link and time.monotonic() >= next_display:
+            if self.receiver.mode == "serial" and self.receiver.link and time.monotonic() >= next_display:
                 next_display = time.monotonic() + 1
                 status = self.phase if LAUNCH.is_socket() else "Install console service"
                 with suppress(OSError):

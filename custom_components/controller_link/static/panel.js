@@ -18,10 +18,10 @@ const markup = `
 <section class="hero"><span class="tag" id="badge"><i class="dot"></i><span id="phase">Checking bridge</span></span><h1>Controller connection</h1><p id="summary">Reading the receiver and console session.</p><div class="controls"><button id="refresh">Check connection</button></div></section>
 <div id="feedback" role="status"></div>
 <div class="grid">
-<section class="card"><div class="device"><span class="icon"><ha-icon icon="mdi:sony-playstation"></ha-icon></span><div><h3>Wireless input</h3><h2>PS5 DualSense</h2></div></div><div class="status" id="pad">Checking…</div><p id="padHelp">Checking the M5GO receiver.</p><div class="controls"><button id="receiver" disabled>Pair DualSense</button></div><div class="metrics"><div><span>M5GO receiver</span><strong id="m5">—</strong></div><div><span>Last input</span><strong id="input">—</strong></div></div></section>
+<section class="card"><div class="device"><span class="icon"><ha-icon icon="mdi:sony-playstation"></ha-icon></span><div><h3>Controller input</h3><h2>Gamepad</h2></div></div><div class="status" id="pad">Checking…</div><p id="padHelp">Checking the input receiver.</p><div class="controls"><button id="receiver" disabled>Pair gamepad</button></div><div class="metrics"><div><span id="receiverLabel">Receiver</span><strong id="m5">N/A</strong></div><div><span>Last input</span><strong id="input">N/A</strong></div></div></section>
 <section class="card console"><div class="device"><span class="icon"><ha-icon icon="mdi:nintendo-switch"></ha-icon></span><div><h3>Bluetooth output</h3><h2>Nintendo Switch 2</h2></div></div><div class="status" id="switch">Checking…</div><p id="switchHelp">Checking the Bluetooth radio on the Linux host.</p>
 <div id="guide" hidden><p>On the Switch, open <b>Controllers → Change Grip/Order</b>. Starting the session temporarily restarts Bluetooth on the Linux host.</p><div class="controls"><button id="start" class="primary">Start pairing</button><button id="cancel">Cancel</button></div></div>
-<div class="controls"><button id="pair" class="primary" disabled>Pair Switch</button><button id="reconnect" disabled>Reconnect</button><button id="stop" hidden>End session</button></div><div class="metrics"><div><span>Bluetooth radio</span><strong id="radio">—</strong></div><div><span>Reports sent / received</span><strong id="reports">—</strong></div></div></section></div>
+<div class="controls"><button id="pair" class="primary" disabled>Pair Switch</button><button id="reconnect" disabled>Reconnect</button><button id="stop" hidden>End session</button></div><div class="metrics"><div><span>Bluetooth radio</span><strong id="radio">N/A</strong></div><div><span>Reports sent / received</span><strong id="reports">N/A</strong></div></div></section></div>
 <section class="card"><div class="device"><span class="icon"><ha-icon icon="mdi:gamepad-circle-outline"></ha-icon></span><div><h2>Button check</h2><h3 id="testText">Connect the Switch to send a single A press.</h3></div></div><div class="controls"><button id="test" disabled>Send A press</button><button id="confirm" hidden>I saw the press</button></div></section>
 <section class="activity"><h2>Session activity</h2><ul id="events"></ul></section>`;
 class ControllerLinkPanel extends HTMLElement {
@@ -74,19 +74,21 @@ class ControllerLinkPanel extends HTMLElement {
     text("phase",s ? (s.active ? s.phase : "No active session") : "Bridge offline");
     u.badge.dataset.tone=connected?"on":s?.active?"wait":"";
     text("summary",!s?"Home Assistant cannot reach the local bridge.":connected?
-      (s.controller?"DualSense input is being forwarded to the console.":"The Switch initialized the controller. Connect the DualSense to play."):
+      (s.controller?"Gamepad input is being forwarded to the console.":"The Switch initialized the controller. Connect a gamepad to play."):
       s.phase==="Stopping"?"Ending the Switch session…":
       s.phase==="Reconnecting"?"Trying to reconnect to the saved Switch.":
       s.active?"Open Controllers → Change Grip/Order on the Switch.":
-      s.controller?"DualSense connected. The Switch is disconnected.":
-      "Connect your DualSense and Switch to play.");
+      s.controller?"Gamepad connected. The Switch is disconnected.":
+      "Connect your gamepad and Switch to play.");
     text("pad",!s?"Unknown":s.controller?"Connected":s.receiver_pairing?"Pairing…":"Disconnected");
     text("padHelp",!s?"Receiver status unavailable.":s.receiver_error||(
-      s.controller?"Move a stick or press a button to check live input.":s.receiver_pairing?"Hold Create + PS until the light bar flashes. The receiver is listening.":s.receiver_ready?
-      "Hold Create + PS until the light bar flashes, then press Pair DualSense.":
-      s.receiver_present?"USB detected. Waiting for the M5GO receiver firmware.":"Plug the M5GO into the Linux host with a USB data cable."));
-    text("m5",!s?"Unknown":s.receiver_ready?"Online":s.receiver_present?"USB detected":"Unplugged");
-    text("input",s?.last_input||"—");
+      s.controller?"Move a stick or press a button to check live input.":s.receiver_can_pair===false?
+      "Connect a gamepad by USB or pair it in the input computer’s Bluetooth settings.":s.receiver_pairing?"Hold Create + PS until the light bar flashes. The receiver is listening.":s.receiver_ready?
+      "Hold Create + PS until the light bar flashes, then press Pair gamepad.":
+      s.receiver_present?"USB detected. Waiting for receiver firmware.":"Plug the serial receiver into the Linux host with a USB data cable."));
+    text("receiverLabel",s?.receiver_name||"Receiver");
+    text("m5",!s?"Unknown":s.receiver_ready?"Online":s.receiver_present?"Detected":"Offline");
+    text("input",s?.last_input||"None yet");
     text("switch",!s?"Unknown":connected?"Connected":
       s.phase==="Negotiating"?"Connecting…":"Disconnected");
     text("switchHelp",!s?"Console status unavailable.":!s.radio?"The Bluetooth adapter is missing.":!s.backend?
@@ -97,7 +99,7 @@ class ControllerLinkPanel extends HTMLElement {
       "Pairing is open. Waiting for the console.":s.saved?
       "Session ended. Choose Reconnect when the Switch is awake.":"No session is running. Choose Pair Switch to start.");
     text("radio",!s?"Unknown":s.radio?(s.adapter || "Adapter")+" detected":"Missing");
-    text("reports",s ? s.tx+" / "+s.rx:"—");
+    text("reports",s ? s.tx+" / "+s.rx:"N/A");
     u.pair.disabled=!s?.radio||!s?.backend||s.active;u.pair.hidden=!!s?.active;
     u.start.disabled=u.pair.disabled;
     u.reconnect.disabled=u.pair.disabled||!s?.saved;u.reconnect.hidden=!!s?.active;
@@ -105,6 +107,7 @@ class ControllerLinkPanel extends HTMLElement {
     u.stop.hidden=!s?.active;u.stop.disabled=s?.phase==="Stopping";
     text("stop",s?.phase==="Stopping"?"Ending session…":"End session");
     u.reconnect.classList.toggle("primary",!!s?.saved);u.pair.classList.toggle("primary",!s?.saved);
+    u.receiver.hidden=s?.receiver_can_pair===false;
     u.receiver.disabled=!s?.receiver_ready||s.controller||s.receiver_pairing;
     u.test.disabled=!connected;u.confirm.hidden=!connected||!this.awaiting||s.confirmed;
     text("testText",s?.confirmed?"Button press confirmed on the console.":connected?

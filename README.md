@@ -1,21 +1,26 @@
 # DualSense to Switch 2 on Linux
 
-Play Nintendo Switch 2 with a wireless PS5 DualSense. An M5Stack M5GO receives the controller, and a Linux host presents it to the console as a Nintendo Switch Pro Controller. After setup you can pair and play using the buttons on the M5GO. **Home Assistant is optional.**
+Use a PS5 DualSense on Nintendo Switch 2 through a Linux Bluetooth host. Read the controller on that host over USB, pair it wirelessly with a second computer, or use a Bluetooth-capable microcontroller. The Linux service keeps forwarding input with the dashboard closed. **Home Assistant is optional.**
 
 ```text
-DualSense ── Bluetooth ──► M5GO ── USB serial ──► Linux ── Bluetooth ──► Switch 2
-                                                    ▲
-                                           CLI or Home Assistant
+DualSense ──► input receiver ──► Linux bridge ── Bluetooth ──► Switch 2
+             USB / serial / SSH       ▲
+                              CLI or Home Assistant
 ```
 
-The working setup used an original ESP32 M5GO, Ubuntu 22.04 on x86-64, BlueZ 5.64 and an Intel Bluetooth adapter with USB ID `8087:0a2b`. Gameplay was confirmed on a physical Switch 2. Other radios may pair successfully but behave differently when reconnecting. The M5GO is required for the wireless input path implemented here.
+**Verified on a physical Switch 2 with an original ESP32 M5GO and an Intel Bluetooth adapter.** Read the hardware results, including a live capture showing 192 outgoing reports and 18 incoming reports over three seconds. [Hardware proof](docs/hardware-proof.md)
 
-## What you need
+## Choose an input receiver
 
-- A DualSense, a Switch 2 and a Linux host within Bluetooth range of the Switch.
-- An M5GO with the original ESP32 and a **USB data cable**. The receiver uses Bluetooth Classic.
-- A Linux host running systemd, Python 3.10 or later, BlueZ, and a Bluetooth Classic adapter. The installer targets Ubuntu 22.04 with APT; it installs a local system service and a user service.
-- Arduino CLI on the Linux host for the one-time firmware build. [Arduino CLI installation](https://arduino.github.io/arduino-cli/latest/installation/).
+| Hardware available | How the DualSense connects | Validation |
+| --- | --- | --- |
+| M5Stack M5GO | Bluetooth to M5GO, USB serial to Linux | Physical gameplay confirmed |
+| Original ESP32 DevKit with USB serial | Bluetooth to ESP32, USB serial to Linux | Display-free firmware compile-tested |
+| Linux console host and a USB data cable | USB directly to the host, SDL2 input | Virtual SDL controller and local stream tested |
+| Second PC or Raspberry Pi | USB or Bluetooth to the second computer, input over SSH | Command transport tested with an input process; physical two-PC gameplay unverified |
+| Other hardware | Implement the serial or stdout input protocol | [Porting guide and wire format](AGENTS.md) |
+
+Every route uses a Linux console host within Bluetooth range of the Switch, with systemd, Python 3.10+, BlueZ, and a compatible Bluetooth Classic adapter. The installer targets Ubuntu 22.04 with APT. Reconnection behavior varies by radio. The console launcher restarts host-wide BlueZ, so use a separate computer or microcontroller for wireless input. A local USB gamepad avoids sharing the Linux Bluetooth service.
 
 ## 1. Set up the Linux bridge
 
@@ -31,7 +36,45 @@ Use the adapter name from your machine. The installer records its Bluetooth addr
 
 For a headless host that should run the user service after logout or reboot, enable lingering for the bridge account with `sudo loginctl enable-linger "$USER"`.
 
-## 2. Build and flash the M5GO
+## 2. Set up one input path
+
+### Local Linux PC with USB
+
+Connect the DualSense to the host over a USB **data** cable. On Ubuntu install `python3-sdl2` and `libsdl2-2.0-0`; verify `/usr/bin/python3 -c 'import sdl2'` works for the service user. The helper selects the first SDL-mapped gamepad and handles unplug/replug.
+
+```sh
+mkdir -p ~/.config/controller-link
+echo CONTROLLER_LINK_INPUT=local > ~/.config/controller-link/input.env
+systemctl --user restart controller-link
+~/.local/bin/controller-link status
+```
+
+### Second PC or Raspberry Pi over SSH
+
+Pair the DualSense using the input computer's Bluetooth settings or use USB. Install Python 3, PySDL2 and the SDL2 runtime there. Copy `host/pc_receiver.py` to that computer. Run it there and check for lines beginning with `M5PAD1 1` when the gamepad is connected. Stop the manual check with Ctrl-C.
+
+On the Linux console host, make sure your bridge user can SSH into the input computer noninteractively, using a previously verified host key. Create the following launcher, replacing `input-pc` with your SSH alias and the script path with its location on that computer:
+
+```sh
+mkdir -p ~/.config/controller-link
+cat > ~/.config/controller-link/input-command <<'SH'
+#!/bin/sh
+exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 input-pc /usr/bin/python3 /path/to/pc_receiver.py
+SH
+chmod 700 ~/.config/controller-link/input-command
+echo CONTROLLER_LINK_INPUT=command > ~/.config/controller-link/input.env
+systemctl --user restart controller-link
+~/.local/bin/controller-link status
+```
+
+On other operating systems, use their SSH server and an appropriate Python executable and script path. Physical validation here used Linux as the console host.
+
+The same command mode supports a custom executable that writes the documented frames to stdout. Only the console host needs the Linux emulator. The input computer needs access to its gamepad under the account running the helper. For example, desktop-session device permissions can differ from SSH-session permissions.
+
+### M5GO or original ESP32 DevKit
+
+Use the default serial mode. If switching from another input mode, set `CONTROLLER_LINK_INPUT=serial` in `~/.config/controller-link/input.env`. Install Arduino CLI on the Linux host for the one-time build. [Arduino CLI installation](https://arduino.github.io/arduino-cli/latest/installation/).
+
 
 Plug in the board and run `ls -l /dev/serial/by-id/`. Set `M5GO_PORT` to its actual serial-device path. Your Linux account needs read/write access. On Ubuntu this is usually provided by the `dialout` group after a fresh login.
 
@@ -48,19 +91,20 @@ arduino-cli config add board_manager.additional_urls https://raw.githubuserconte
 arduino-cli core update-index
 arduino-cli core install esp32-bluepad32:esp32@4.1.0
 arduino-cli lib install M5GFX@0.2.32
-bash m5go/build-receiver.sh
+# Choose one board. Use esp32 for a classic DevKit with no M5 display or buttons.
+RECEIVER_BOARD=m5go bash m5go/build-receiver.sh
 
 export M5GO_PORT=/dev/serial/by-id/YOUR_RECEIVER
 bash host/flash-receiver.sh "$M5GO_PORT"
 ```
 
-Flashing replaces the app on the M5GO. The script first reads the entire flash, verifies it against the board, and prints the backup path. It then writes and verifies the receiver firmware. Backups stay under `~/.local/share/controller-link/backups/`. Keep the backup private because it may include settings from the previous firmware.
+Flashing replaces the app on the selected ESP32. The tested flash layout is for the original ESP32 with USB serial. The script first reads the entire flash, verifies it against the board, and prints the backup path. It then writes and verifies the receiver firmware. Backups stay under `~/.local/share/controller-link/backups/`. Keep the backup private because it may include settings from the previous firmware.
 
 ## 3. Pair and play
 
-1. Hold **Create + PS** until the DualSense light bar flashes. Press the **left M5GO button** to open its 60-second pairing window. The receiver screen shows **Connected** when the pad has paired.
-2. On the Switch 2, open **Controllers → Change Grip/Order**. Hold the **middle M5GO button** for one second, then release. When the Pro Controller appears, press **L1 + R1** on the DualSense.
-3. Try the D-pad on the console. For later sessions, turn on the DualSense with the Switch awake. The bridge attempts the saved console when the pad reconnects. Tap the **middle button** to retry, or hold it to pair again. The **right button** ends the console session.
+1. For a serial receiver, hold **Create + PS** until the light bar flashes, then run `~/.local/bin/controller-link pair-pad`. The left M5GO button does the same thing. With PC input, connect or pair the gamepad in the input computer’s OS instead.
+2. On the Switch 2, open **Controllers → Change Grip/Order**. Run `~/.local/bin/controller-link pair-switch` or hold the **middle M5GO button** for one second and release. When the Pro Controller appears, press **L1 + R1** on the DualSense.
+3. Try the D-pad on the console. For later sessions, turn on the DualSense with the Switch awake. The bridge attempts the saved console when the pad reconnects. Use `reconnect` or `stop` in the CLI for any input. On the M5GO, tap the **middle button** to retry or press the **right button** to stop.
 
 Face buttons map by position: circle → A, cross → B, square → Y, triangle → X. The receiver also forwards sticks, D-pad, shoulders, triggers, stick clicks, Create, Options and PS. Motion, vibration, adaptive triggers and audio are outside the current input implementation.
 
@@ -70,6 +114,7 @@ The CLI works over a private Unix socket on the host. Pairing commands take effe
 
 ```sh
 ~/.local/bin/controller-link status
+~/.local/bin/controller-link proof
 ~/.local/bin/controller-link pair-pad
 ~/.local/bin/controller-link pair-switch
 ~/.local/bin/controller-link reconnect

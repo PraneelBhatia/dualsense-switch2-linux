@@ -1,28 +1,46 @@
 #!/usr/bin/env python3
 """Control the local bridge without Home Assistant."""
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import socket
+import time
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("action", choices=("status", "pair-pad", "pair-switch", "reconnect", "stop", "test"))
+parser.add_argument("action", choices=("status", "proof", "pair-pad", "pair-switch", "reconnect", "stop", "test"))
 args = parser.parse_args()
 action = {"pair-pad": "receiver", "pair-switch": "pair"}.get(args.action, args.action)
-try:
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(5)
-        client.connect(str(Path.home() / ".local/share/controller-link/run/control.sock"))
-        client.sendall(json.dumps({"action": action}).encode() + b"\n")
-        reply = json.loads(client.makefile("rb").readline())
-except (OSError, ValueError) as error:
-    parser.exit(1, f"Could not reach the controller-link user service: {error}\n")
-if not reply["ok"]:
-    parser.exit(1, reply["error"] + "\n")
-state = reply["state"]
-print("M5GO:", "online" if state["receiver_ready"] else "waiting for receiver")
-print("DualSense:", "connected" if state["controller"] else "disconnected")
+def request(method):
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(5)
+            client.connect(str(Path.home() / ".local/share/controller-link/run/control.sock"))
+            client.sendall(json.dumps({"action": method}).encode() + b"\n")
+            reply = json.loads(client.makefile("rb").readline())
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Could not reach the controller-link user service: {error}\n")
+    if not reply["ok"]:
+        parser.exit(1, reply["error"] + "\n")
+    return reply["state"]
+
+
+if action == "proof":
+    for sample in range(2):
+        if sample:
+            time.sleep(3)
+        state = request("status")
+        public_fields = ("controller", "receiver_ready", "phase", "console_connected", "tx", "rx", "confirmed")
+        result = {key: state[key] for key in public_fields}
+        print(json.dumps({"time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), **result}), flush=True)
+    parser.exit(0)
+
+state = request(action)
+print(state["receiver_name"] + ":", "online" if state["receiver_ready"] else "waiting for receiver")
+print("Gamepad:", "connected" if state["controller"] else "disconnected")
 print("Switch:", "connected" if state["console_connected"] else "disconnected")
 print("Session:", state["phase"])
+if state["receiver_error"]:
+    print("Receiver:", state["receiver_error"])
 if state["events"]:
     print("Latest:", *state["events"][0])

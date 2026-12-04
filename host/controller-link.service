@@ -4,6 +4,7 @@ Description=DualSense to Switch controller bridge
 Type=simple
 ExecStart=/usr/bin/python3 %h/.local/share/controller-link/bridge.py
 EnvironmentFile=-%h/.config/controller-link/receiver.env
+EnvironmentFile=-%h/.config/controller-link/input.env
 Restart=on-failure
 RestartSec=2
 [Install]

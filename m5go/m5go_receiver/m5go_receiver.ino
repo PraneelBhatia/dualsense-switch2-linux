@@ -1,17 +1,21 @@
 #include <Bluepad32.h>
+#if defined(ARDUINO_M5Stack_Core_ESP32)
 #include <M5GFX.h>
+M5GFX display;
+#endif
 #include <Preferences.h>
 
-M5GFX display;
 Preferences settings;
 ControllerPtr pad = nullptr;
 uint8_t known[6] = {};
 uint32_t pairUntil = 0;
 String console = "Waiting for host";
 String oldScreen, line;
+#if defined(ARDUINO_M5Stack_Core_ESP32)
 const uint8_t keys[] = {39, 38, 37};
 bool held[3] = {};
 uint32_t lastEdge[3] = {};
+#endif
 
 void beginPairing() {
     if (!pad) pairUntil = millis() + 60000;
@@ -67,6 +71,7 @@ void sendReport() {
 }
 
 void drawStatus() {
+#if defined(ARDUINO_M5Stack_Core_ESP32)
     String status = pad ? "Connected" : pairUntil ? "Hold Create + PS" : "Disconnected";
     String next = status + console;
     if (next == oldScreen) return;
@@ -82,15 +87,18 @@ void drawStatus() {
     display.setCursor(14, 155); display.print(console);
     display.setTextSize(1);
     display.setCursor(16, 215); display.print("A: Pair pad     B: Link Switch     C: Stop");
+#endif
 }
 
 void setup() {
     Serial.begin(115200);
+#if defined(ARDUINO_M5Stack_Core_ESP32)
+    for (auto key : keys) pinMode(key, INPUT);
     display.begin();
     if (display.width() < display.height()) display.setRotation(1);
+#endif
     settings.begin("pad-receiver", false);
     if (settings.getBytesLength("pad") == sizeof(known)) settings.getBytes("pad", known, sizeof(known));
-    for (auto key : keys) pinMode(key, INPUT);
     BP32.setup(&onConnect, &onDisconnect);
     BP32.enableVirtualDevice(false);
     drawStatus();
@@ -109,6 +117,7 @@ void loop() {
             line = "";
         } else if (line.length() < 64) line += c;
     }
+#if defined(ARDUINO_M5Stack_Core_ESP32)
     for (int i=0; i<3; ++i) {
         bool down = digitalRead(keys[i]) == LOW;
         if (down && !held[i] && now-lastEdge[i] > 170) {
@@ -121,6 +130,7 @@ void loop() {
         }
         held[i] = down;
     }
+#endif
     static uint32_t reported = 0;
     if (now-reported >= (pad ? 16 : 150)) {
         reported = now;
