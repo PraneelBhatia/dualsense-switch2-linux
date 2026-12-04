@@ -1,0 +1,98 @@
+"""Receive wireless DualSense reports from the M5GO USB serial link."""
+import os
+from pathlib import Path
+import termios
+import time
+import tty
+
+CENTERS = [2159, 1916, 2070, 2013]
+
+
+class Receiver:
+    def __init__(self):
+        self.fd = None
+        self.buffer = b""
+        self.last = self.retry = 0
+        self.link = self.connected = self.activity = self.pairing = False
+        self.present = False
+        self.error = ""
+        self.action = None
+        self.buttons = [0, 0, 0]
+        self.sticks = CENTERS[:]
+
+    def status(self):
+        return dict(receiver_present=self.present, receiver_ready=self.link,
+                    controller=self.connected, receiver_pairing=self.pairing,
+                    receiver_error=self.error, buttons=self.buttons[:], sticks=self.sticks[:])
+
+    def frame(self):
+        if self.connected:
+            return self.buttons[:], self.sticks[:]
+        return [0, 0, 0], CENTERS[:]
+
+    def pair(self):
+        if not self.link or self.fd is None:
+            raise ValueError("Connect an M5GO running the receiver firmware first.")
+        os.write(self.fd, b"PAIR\n")
+
+    def connect(self):
+        self.retry = time.monotonic() + 2
+        configured = os.environ.get("M5GO_PORT")
+        self.present = bool(configured and Path(configured).exists())
+        if not configured or not Path(configured).exists():
+            return
+        self.fd = os.open(configured, os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY)
+        tty.setraw(self.fd)
+        settings = termios.tcgetattr(self.fd)
+        settings[4] = settings[5] = termios.B115200
+        termios.tcsetattr(self.fd, termios.TCSANOW, settings)
+        self.error = ""
+        self.buffer = b""
+
+    def report(self, line):
+        if self.link and line in (b"M5ACTION link", b"M5ACTION stop", b"M5ACTION pair"):
+            self.action = line.split()[1].decode("ascii")
+            return
+        try:
+            prefix, *words = line.decode("ascii").split()
+            if prefix != "M5PAD1" or len(words) != 9:
+                return
+            connected, pairing, *values = map(int, words)
+            if connected not in (0, 1) or pairing not in (0, 1):
+                return
+            if any(not 0 <= v <= 255 for v in values[:3]) or any(not 0 <= v <= 4095 for v in values[3:]):
+                return
+        except (ValueError, UnicodeError):
+            return
+        self.last = time.monotonic()
+        self.connected, self.pairing, self.link = bool(connected), bool(pairing), True
+        self.activity |= bool(connected and (values[:3] != self.buttons or any(
+            abs(a-b) > 40 for a,b in zip(values[3:], self.sticks))))
+        self.buttons, self.sticks = values[:3], values[3:]
+
+    def update(self):
+        self.activity = False
+        now = time.monotonic()
+        try:
+            if self.fd is None and now >= self.retry:
+                self.connect()
+            if self.fd is not None:
+                data = os.read(self.fd, 8192)
+                if not data:
+                    raise OSError("Receiver unplugged")
+                self.buffer += data
+                lines = self.buffer.split(b"\n")
+                self.buffer = lines.pop()[-256:]
+                for line in lines:
+                    self.report(line.strip())
+        except BlockingIOError:
+            pass
+        except OSError as exc:
+            self.error = str(exc)
+            if self.fd is not None:
+                os.close(self.fd)
+                self.fd = None
+            self.last = 0
+        if now - self.last > .6:
+            self.connected = self.link = self.pairing = False
+            self.buttons, self.sticks = [0, 0, 0], CENTERS[:]

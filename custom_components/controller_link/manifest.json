@@ -1,0 +1,9 @@
+{
+  "domain": "controller_link",
+  "name": "Controller Link",
+  "version": "1.0.0",
+  "codeowners": ["@PraneelBhatia"],
+  "documentation": "https://github.com/PraneelBhatia/dualsense-switch2-linux",
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "iot_class": "local_polling"
+}
